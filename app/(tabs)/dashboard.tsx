@@ -1,6 +1,8 @@
 import { useRouter } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { useQuestions } from "../QuestionContext";
+import { useTimer } from "../TimerContext";
 
 export const questions = [
   {
@@ -164,12 +166,22 @@ export default function Index() {
   const [selectedAnswer, setSelectedAnswer] = useState<string | null>(null);
   const [score, setScore] = useState(0);
   const router = useRouter();
+  const { customQuestions } = useQuestions();
+
+  // Combine default questions with custom questions
+  const allQuestions = [...questions, ...customQuestions];
+
   const [answers, setAnswers] = useState<{ [key: number]: string | string[] }>(
     {},
   );
 
   const [isFinished, setIsFinished] = useState(false);
-  const currentQuestion = questions[currentIndex];
+  const currentQuestion = allQuestions[currentIndex];
+
+  // timer config
+  const QUESTION_TIME = 30; // seconds per question
+  const { timerEnabled } = useTimer();
+  const [timeLeft, setTimeLeft] = useState(QUESTION_TIME);
 
   const handleSelectAnswer = (option: string) => {
     if (
@@ -201,13 +213,40 @@ export default function Index() {
     )
       return;
 
-    if (currentIndex < questions.length - 1) {
+    advanceQuestion();
+  };
+
+  const advanceQuestion = () => {
+    if (currentIndex < allQuestions.length - 1) {
       setCurrentIndex(currentIndex + 1);
     } else {
-      // last question → finish quiz
       setIsFinished(true);
     }
   };
+
+  // countdown effect
+  useEffect(() => {
+    if (!timerEnabled || isFinished) {
+      // reset timer when disabled or quiz finished
+      setTimeLeft(QUESTION_TIME);
+      return;
+    }
+
+    // start or restart countdown whenever question index changes or timer toggles
+    setTimeLeft(QUESTION_TIME);
+    const interval = setInterval(() => {
+      setTimeLeft((prev) => {
+        if (prev <= 1) {
+          clearInterval(interval);
+          advanceQuestion(); // force advance even without answer
+          return QUESTION_TIME;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, [currentIndex, timerEnabled, isFinished]);
 
   const handlePrevious = () => {
     if (currentIndex > 0) {
@@ -218,7 +257,7 @@ export default function Index() {
   const calculateScore = () => {
     let score = 0;
 
-    questions.forEach((q, index) => {
+    allQuestions.forEach((q, index) => {
       const userAnswer = answers[index];
 
       if (q.type === "multiple" || q.type === "truefalse") {
@@ -243,109 +282,125 @@ export default function Index() {
       <View style={[styles.container, styles.scorePadding]}>
         <Text style={styles.title}> Your Score</Text>
         <Text style={styles.score}>
-          Score: {calculateScore()} / {questions.length}
+          Score: {calculateScore()} / {allQuestions.length}
         </Text>
       </View>
     );
   }
 
   return (
-    <View style={styles.container}>
-      <View style={styles.question}>
-        <Text style={styles.questionTop}>Question</Text>
-        <Text style={styles.questionText}>{currentQuestion.question}</Text>
-        <Text style={styles.questionBott}> Type: {currentQuestion.type}</Text>
-      </View>
-
-      <View>
-        {currentQuestion.choices.A && (
-          <TouchableOpacity
-            onPress={() => handleSelectAnswer("A")}
-            style={[
-              styles.choiceButton,
-              (currentQuestion.type === "checkbox"
-                ? (answers[currentIndex] || []).includes("A")
-                : answers[currentIndex] === "A") && styles.selectedChoice,
-            ]}
-          >
-            <Text style={styles.choiceText}>
-              <Text style={styles.choiceContainer}>A</Text>
-              {currentQuestion.choices.A}
-            </Text>
-          </TouchableOpacity>
-        )}
-        {currentQuestion.choices.B && (
-          <TouchableOpacity
-            onPress={() => handleSelectAnswer("B")}
-            style={[
-              styles.choiceButton,
-              (currentQuestion.type === "checkbox"
-                ? (answers[currentIndex] || []).includes("B")
-                : answers[currentIndex] === "B") && styles.selectedChoice,
-            ]}
-          >
-            <Text style={styles.choiceText}>
-              <Text style={styles.choiceContainer}>B</Text>
-              {currentQuestion.choices.B}
-            </Text>
-          </TouchableOpacity>
-        )}
-        {currentQuestion.choices.C && (
-          <TouchableOpacity
-            onPress={() => handleSelectAnswer("C")}
-            style={[
-              styles.choiceButton,
-              (currentQuestion.type === "checkbox"
-                ? (answers[currentIndex] || []).includes("C")
-                : answers[currentIndex] === "C") && styles.selectedChoice,
-            ]}
-          >
-            <Text style={styles.choiceText}>
-              <Text style={styles.choiceContainer}>C</Text>
-              {currentQuestion.choices.C}
-            </Text>
-          </TouchableOpacity>
-        )}
-        {currentQuestion.choices.D && (
-          <TouchableOpacity
-            onPress={() => handleSelectAnswer("D")}
-            style={[
-              styles.choiceButton,
-              (currentQuestion.type === "checkbox"
-                ? (answers[currentIndex] || []).includes("D")
-                : answers[currentIndex] === "D") && styles.selectedChoice,
-            ]}
-          >
-            <Text style={styles.choiceText}>
-              <Text style={styles.choiceContainer}>D</Text>
-              {currentQuestion.choices.D}
-            </Text>
-          </TouchableOpacity>
-        )}
-      </View>
-
-      <View style={{ flexDirection: "row", marginTop: 20 }}>
+    <View style={{ flex: 1 }}>
+      <View style={styles.container2}>
+        <Text style={styles.header}>Quiz App</Text>
         <TouchableOpacity
-          onPress={handlePrevious}
-          disabled={currentIndex === 0}
-          style={{ opacity: currentIndex === 0 ? 0.5 : 1 }}
+          style={styles.settingsButton}
+          onPress={() => router.push("/settings")}
         >
-          <Text style={styles.navText}>Previous</Text>
+          <Text style={styles.buttonText}>Settings</Text>
         </TouchableOpacity>
+      </View>
+      <View style={styles.container}>
+        {timerEnabled && !isFinished && (
+          <View style={styles.timerRow}>
+            <Text style={styles.timerText}>Time left: {timeLeft}s</Text>
+          </View>
+        )}
+        <View style={styles.question}>
+          <Text style={styles.questionTop}>Question</Text>
+          <Text style={styles.questionText}>{currentQuestion.question}</Text>
+          <Text style={styles.questionBott}> Type: {currentQuestion.type}</Text>
+        </View>
 
-        <TouchableOpacity
-          onPress={handleNext}
-          disabled={
-            !answers[currentIndex] ||
-            (currentQuestion.type === "checkbox" &&
-              (answers[currentIndex] as string[]).length === 0)
-          }
-          style={{ marginLeft: 20, opacity: answers[currentIndex] ? 1 : 0.5 }}
-        >
-          <Text style={styles.navText}>
-            {currentIndex === questions.length - 1 ? "Finish" : "Next"}
-          </Text>
-        </TouchableOpacity>
+        <View>
+          {currentQuestion.choices.A && (
+            <TouchableOpacity
+              onPress={() => handleSelectAnswer("A")}
+              style={[
+                styles.choiceButton,
+                (currentQuestion.type === "checkbox"
+                  ? (answers[currentIndex] || []).includes("A")
+                  : answers[currentIndex] === "A") && styles.selectedChoice,
+              ]}
+            >
+              <Text style={styles.choiceText}>
+                <Text style={styles.choiceContainer}>A</Text>
+                {currentQuestion.choices.A}
+              </Text>
+            </TouchableOpacity>
+          )}
+          {currentQuestion.choices.B && (
+            <TouchableOpacity
+              onPress={() => handleSelectAnswer("B")}
+              style={[
+                styles.choiceButton,
+                (currentQuestion.type === "checkbox"
+                  ? (answers[currentIndex] || []).includes("B")
+                  : answers[currentIndex] === "B") && styles.selectedChoice,
+              ]}
+            >
+              <Text style={styles.choiceText}>
+                <Text style={styles.choiceContainer}>B</Text>
+                {currentQuestion.choices.B}
+              </Text>
+            </TouchableOpacity>
+          )}
+          {currentQuestion.choices.C && (
+            <TouchableOpacity
+              onPress={() => handleSelectAnswer("C")}
+              style={[
+                styles.choiceButton,
+                (currentQuestion.type === "checkbox"
+                  ? (answers[currentIndex] || []).includes("C")
+                  : answers[currentIndex] === "C") && styles.selectedChoice,
+              ]}
+            >
+              <Text style={styles.choiceText}>
+                <Text style={styles.choiceContainer}>C</Text>
+                {currentQuestion.choices.C}
+              </Text>
+            </TouchableOpacity>
+          )}
+          {currentQuestion.choices.D && (
+            <TouchableOpacity
+              onPress={() => handleSelectAnswer("D")}
+              style={[
+                styles.choiceButton,
+                (currentQuestion.type === "checkbox"
+                  ? (answers[currentIndex] || []).includes("D")
+                  : answers[currentIndex] === "D") && styles.selectedChoice,
+              ]}
+            >
+              <Text style={styles.choiceText}>
+                <Text style={styles.choiceContainer}>D</Text>
+                {currentQuestion.choices.D}
+              </Text>
+            </TouchableOpacity>
+          )}
+        </View>
+
+        <View style={{ flexDirection: "row", marginTop: 20 }}>
+          <TouchableOpacity
+            onPress={handlePrevious}
+            disabled={currentIndex === 0}
+            style={{ opacity: currentIndex === 0 ? 0.5 : 1 }}
+          >
+            <Text style={styles.navText}>Previous</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={() => handleNext()}
+            disabled={
+              !answers[currentIndex] ||
+              (currentQuestion.type === "checkbox" &&
+                (answers[currentIndex] as string[]).length === 0)
+            }
+            style={{ marginLeft: 20, opacity: answers[currentIndex] ? 1 : 0.5 }}
+          >
+            <Text style={styles.navText}>
+              {currentIndex === allQuestions.length - 1 ? "Finish" : "Next"}
+            </Text>
+          </TouchableOpacity>
+        </View>
       </View>
     </View>
   );
@@ -354,12 +409,40 @@ export default function Index() {
 const styles = StyleSheet.create({
   container: {
     backgroundColor: "#cdd3f5",
-    flex: 1,
-    justifyContent: "center",
+    flex: 11,
     alignItems: "center",
+    justifyContent: "center",
+  },
+  container2: {
+    backgroundColor: "#cdd3f5",
+    flex: 1,
+    padding: 9,
+    flexDirection: "row",
+  },
+  header: {
+    fontSize: 35,
+    marginBottom: 80,
+    fontFamily: "Montserrat-Regular",
+    fontWeight: "bold",
+    color: "#007BFF",
+  },
+  settingsButton: {
+    paddingHorizontal: 37,
+    paddingVertical: 5,
+    backgroundColor: "#007BFF",
+    borderRadius: 50,
+    marginLeft: "auto",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  buttonText: {
+    color: "#ffffff",
+    fontSize: 18,
+    fontFamily: "Montserrat-Regular",
   },
   question: {
     marginBottom: 20,
+    marginTop: 20,
     padding: 40,
     borderRadius: 50,
     backgroundColor: "#007BFF",
@@ -440,6 +523,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     marginRight: 10,
     textAlign: "center",
+    fontFamily: "Montserrat-Regular",
+  },
+  timerRow: {
+    alignItems: "center",
+    marginVertical: 10,
+  },
+  timerText: {
+    fontSize: 20,
+    color: "#007BFF",
     fontFamily: "Montserrat-Regular",
   },
 });
